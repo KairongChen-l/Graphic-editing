@@ -82,6 +82,30 @@ const block: TextBlock = {
   }
 };
 
+const changedBlock: TextBlock = {
+  ...block,
+  editedText: '154.34元(20.00美元)',
+  style: {
+    ...block.style,
+    color: '#2f3437',
+    fontSize: 30,
+    bold: true
+  }
+};
+
+const secondBlock: TextBlock = {
+  ...block,
+  id: 'text_2',
+  originalText: '汇率',
+  editedText: '汇率',
+  box: [
+    [100, 140],
+    [180, 140],
+    [180, 172],
+    [100, 172]
+  ]
+};
+
 describe('EditorCanvas', () => {
   it('keeps OCR text hidden in the original pane while preserving selectable hit regions', () => {
     render(
@@ -145,5 +169,25 @@ describe('EditorCanvas', () => {
 
     fireEvent.click(screen.getByTestId('ocr-hit-region'));
     expect(onSelectBlock).toHaveBeenCalledWith('text_1');
+  });
+
+  it('renders committed changed text when another block is selected', () => {
+    render(
+      <EditorCanvas
+        blocks={[changedBlock, secondBlock]}
+        changedBlockIds={new Set(['text_1'])}
+        imageHeight={480}
+        imageUrl="/demo.png"
+        imageWidth={720}
+        selectedBlockId="text_2"
+        showOverlays
+        onChangeBlock={vi.fn()}
+        onSelectBlock={vi.fn()}
+      />
+    );
+
+    const committedText = screen.getByTestId('workbench-committed-text-text_1');
+    expect(committedText).toHaveTextContent('154.34元(20.00美元)');
+    expect(screen.getByLabelText('原图内联文字编辑')).toHaveValue('汇率');
   });
 });

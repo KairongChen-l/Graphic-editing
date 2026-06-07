@@ -9,6 +9,7 @@ type EditorCanvasProps = {
   imageWidth: number;
   imageHeight: number;
   blocks: TextBlock[];
+  changedBlockIds?: Set<string>;
   selectedBlockId: string | null;
   showOverlays: boolean;
   onSelectBlock: (id: string | null) => void;
@@ -46,6 +47,7 @@ export function EditorCanvas({
   imageWidth,
   imageHeight,
   blocks,
+  changedBlockIds = new Set<string>(),
   selectedBlockId,
   showOverlays,
   onSelectBlock,
@@ -57,6 +59,9 @@ export function EditorCanvas({
   const inlineEditorRef = useRef<HTMLTextAreaElement>(null);
   const [hoveredBlockId, setHoveredBlockId] = useState<string | null>(null);
   const visibleBlocks = showOverlays ? blocks.filter((block) => !block.deleted) : [];
+  const committedBlocks = showOverlays
+    ? blocks.filter((block) => changedBlockIds.has(block.id) && block.id !== selectedBlockId)
+    : [];
   const selectedBlock = visibleBlocks.find((block) => block.id === selectedBlockId) ?? null;
   const selectedRect = selectedBlock ? getRectFromBox(selectedBlock.box) : null;
 
@@ -162,6 +167,40 @@ export function EditorCanvas({
             />
           </Layer>
         </Stage>
+        {committedBlocks.map((block) => {
+          const rect = getRectFromBox(block.box);
+          const commonStyle = {
+            height: `${Math.max(16, rect.height * scale)}px`,
+            left: `${rect.x * scale}px`,
+            top: `${rect.y * scale}px`,
+            transform: `rotate(${block.style.rotation}deg)`,
+            width: `${Math.max(24, rect.width * scale)}px`
+          };
+
+          return (
+            <div
+              aria-label={`已修改文字 ${block.editedText || block.originalText || block.id}`}
+              className="workbench-committed-block"
+              data-testid={`workbench-committed-text-${block.id}`}
+              key={block.id}
+              style={commonStyle}
+            >
+              {!block.deleted ? (
+                <span
+                  style={{
+                    color: block.style.color,
+                    fontFamily: block.style.fontFamily === 'auto' ? AUTO_FONT_FAMILY : block.style.fontFamily,
+                    fontSize: `${block.style.fontSize * scale}px`,
+                    fontWeight: block.style.bold ? 700 : 400,
+                    lineHeight: String(block.style.lineHeight)
+                  }}
+                >
+                  {block.editedText}
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
         {selectedBlock && selectedRect ? (
           <textarea
             aria-label="原图内联文字编辑"

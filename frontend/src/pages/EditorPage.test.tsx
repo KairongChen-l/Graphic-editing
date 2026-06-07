@@ -129,9 +129,10 @@ describe('EditorPage', () => {
     render(<EditorPage api={api} />);
 
     await uploadFixture(user);
-    expect(screen.getByRole('heading', { name: '原图编辑' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '实时预览' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: '原图预览占位' })).toHaveAttribute(
+    expect(screen.getByRole('heading', { name: '原图' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '修改' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '预览' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '原始参考图' })).toHaveAttribute(
       'src',
       'http://localhost:8000/api/image/img_1/original'
     );

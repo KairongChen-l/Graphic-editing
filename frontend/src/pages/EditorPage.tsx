@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EditorCanvas } from '../components/EditorCanvas';
+import { ImagePane } from '../components/ImagePane';
 import { TextEditorPanel } from '../components/TextEditorPanel';
 import { Toolbar } from '../components/Toolbar';
 import { imageApi as defaultImageApi, type ImageApi } from '../api/imageApi';
@@ -97,6 +98,11 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
     return imageState?.blocks.find((block) => block.id === selectedBlockId && !block.deleted) ?? null;
   }, [imageState?.blocks, selectedBlockId]);
 
+  const changedBlocks = useMemo(() => {
+    return imageState ? getChangedBlocks(imageState.blocks, originalBlocks) : [];
+  }, [imageState?.blocks, originalBlocks]);
+
+  const changedBlockIds = useMemo(() => new Set(changedBlocks.map((block) => block.id)), [changedBlocks]);
   const previewImageUrl = imageState?.previewUrl ?? imageState?.originalUrl ?? null;
   const hasRenderedPreview = Boolean(imageState?.previewUrl);
 
@@ -120,7 +126,6 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
       return;
     }
 
-    const changedBlocks = getChangedBlocks(imageState.blocks, originalBlocks);
     if (!changedBlocks.length) {
       previewRequestRef.current += 1;
       setIsLivePreviewing(false);
@@ -161,7 +166,7 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
     return () => {
       window.clearTimeout(timer);
     };
-  }, [api, imageState?.blocks, imageState?.imageId, originalBlocks, isBusy]);
+  }, [api, changedBlocks, imageState?.imageId, isBusy]);
 
   const handleUpload = async (file: File) => {
     setIsBusy(true);
@@ -345,13 +350,21 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
       />
 
       <div className="editor-layout">
-        <section className="comparison-panel">
+        <ImagePane
+          detail="只读参考"
+          emptyText="上传图片后显示原图"
+          imageAlt="原始参考图"
+          imageUrl={imageState?.originalUrl ?? null}
+          title="原图"
+        />
+        <section className="comparison-panel" aria-label="修改工作台">
           <div className="comparison-heading">
-            <h2>原图编辑</h2>
-            <span>拖动或选择文字框</span>
+            <h2>修改</h2>
+            <span>直接编辑文字</span>
           </div>
           <EditorCanvas
             blocks={imageState?.blocks ?? []}
+            changedBlockIds={changedBlockIds}
             imageHeight={imageState?.height ?? 0}
             imageUrl={imageState?.originalUrl ?? null}
             imageWidth={imageState?.width ?? 0}
@@ -361,23 +374,14 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
             onSelectBlock={setSelectedBlockId}
           />
         </section>
-        <section className="comparison-panel" aria-label="实时预览">
-          <div className="comparison-heading">
-            <h2>实时预览</h2>
-            <span>{hasRenderedPreview ? '已应用当前修改' : '编辑后自动生成'}</span>
-          </div>
-          <div className="preview-shell">
-            {previewImageUrl ? (
-              <img
-                alt={hasRenderedPreview ? '修改后的实时预览图' : '原图预览占位'}
-                className="preview-image"
-                src={previewImageUrl}
-              />
-            ) : (
-              <p>上传图片后显示实时预览</p>
-            )}
-          </div>
-        </section>
+        <ImagePane
+          ariaLabel="最终预览"
+          detail={hasRenderedPreview ? '后端最终渲染' : '编辑后自动生成'}
+          emptyText="上传图片后显示预览"
+          imageAlt={hasRenderedPreview ? '修改后的实时预览图' : '预览占位图'}
+          imageUrl={previewImageUrl}
+          title="预览"
+        />
         <TextEditorPanel
           block={selectedBlock}
           blocks={imageState?.blocks ?? []}
