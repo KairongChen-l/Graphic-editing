@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-06-07
+goal: Users can upload an image locally, inspect OCR text boxes, edit text
+  style/position, preview rewritten text, and export same-size PNG.

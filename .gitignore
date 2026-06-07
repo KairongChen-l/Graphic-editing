@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Build and coverage outputs
+dist/
+coverage/
+htmlcov/
+.vite/
+*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+frontend/e2e/artifacts/*.png
+frontend/test-results/
+frontend/playwright-report/
+
+# Local generated image storage
+backend/app/storage/originals/*
+backend/app/storage/previews/*
+backend/app/storage/exports/*
+backend/app/storage/metadata/*
+backend/app/storage/ocr/*
+backend/app/storage/state/*
+
+# Keep storage directories if placeholder files are added
+!backend/app/storage/**/.gitkeep
+
+# Environment files
+.env
+.env.*
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
