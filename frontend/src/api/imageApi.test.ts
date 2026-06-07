@@ -121,4 +121,34 @@ describe('imageApi', () => {
       })
     );
   });
+
+  it('runs OCR and resolves asset URLs consistently', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ imageId: 'img_1', blocks: [sampleBlock] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    );
+
+    const api = createImageApi('http://localhost:8000/');
+
+    await expect(api.runOcr('img_1')).resolves.toMatchObject({
+      imageId: 'img_1',
+      blocks: [sampleBlock]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:8000/api/ocr/img_1', { method: 'POST' });
+    expect(api.resolveAssetUrl('/api/image/img_1/original')).toBe('http://localhost:8000/api/image/img_1/original');
+    expect(api.resolveAssetUrl('api/image/img_1/preview')).toBe('http://localhost:8000/api/image/img_1/preview');
+    expect(api.resolveAssetUrl('https://assets.example/image.png')).toBe('https://assets.example/image.png');
+  });
+
+  it('surfaces backend error responses to the UI layer', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('Only PNG and JPEG images are supported', { status: 400 }));
+
+    const api = createImageApi('http://localhost:8000');
+    const file = new File(['bad'], 'notes.txt', { type: 'text/plain' });
+
+    await expect(api.uploadImage(file)).rejects.toThrow('Only PNG and JPEG images are supported');
+  });
 });

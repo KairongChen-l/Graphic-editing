@@ -42,13 +42,20 @@ function getChangedBlocks(blocks: TextBlock[], originalBlocks: TextBlock[]) {
   });
 }
 
-function triggerDownload(url: string, filename: string) {
+async function triggerDownload(url: string, filename: string) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`下载失败：${response.status}`);
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.href = url;
+  link.href = objectUrl;
   link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
 }
 
 function withCacheBuster(url: string) {
@@ -93,6 +100,7 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
   const [isBusy, setIsBusy] = useState(false);
   const [isLivePreviewing, setIsLivePreviewing] = useState(false);
   const previewRequestRef = useRef(0);
+  const lastPreviewSignatureRef = useRef('');
 
   const selectedBlock = useMemo(() => {
     return imageState?.blocks.find((block) => block.id === selectedBlockId && !block.deleted) ?? null;
@@ -128,10 +136,16 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
 
     if (!changedBlocks.length) {
       previewRequestRef.current += 1;
+      lastPreviewSignatureRef.current = '';
       setIsLivePreviewing(false);
       if (imageState.previewUrl) {
         setImageState((current) => (current ? { ...current, previewUrl: undefined } : current));
       }
+      return;
+    }
+
+    const previewSignature = JSON.stringify(changedBlocks);
+    if (lastPreviewSignatureRef.current === previewSignature) {
       return;
     }
 
@@ -151,6 +165,7 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
             ? { ...current, previewUrl: withCacheBuster(api.resolveAssetUrl(preview.url)) }
             : current
         );
+        lastPreviewSignatureRef.current = previewSignature;
         setStatus('实时预览已更新');
       } catch (error) {
         if (previewRequestRef.current === requestId) {
@@ -180,6 +195,7 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
       setSelectedBlockId(null);
       setHistory({ past: [], future: [] });
       previewRequestRef.current += 1;
+      lastPreviewSignatureRef.current = '';
       setStatus('正在识别整张图片的文字');
 
       const ocr = await api.runOcr(uploaded.imageId);
@@ -212,6 +228,7 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
       setOriginalBlocks(ocr.blocks);
       setSelectedBlockId(null);
       previewRequestRef.current += 1;
+      lastPreviewSignatureRef.current = '';
       setStatus(`重新识别完成：${ocr.blocks.length} 个文字区域`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : '重新识别失败');
@@ -264,8 +281,10 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
     setStatus('正在生成预览');
 
     try {
-      const preview = await api.generatePreview(imageState.imageId, getChangedBlocks(imageState.blocks, originalBlocks));
+      const blocks = getChangedBlocks(imageState.blocks, originalBlocks);
+      const preview = await api.generatePreview(imageState.imageId, blocks);
       setImageState({ ...imageState, previewUrl: withCacheBuster(api.resolveAssetUrl(preview.url)) });
+      lastPreviewSignatureRef.current = JSON.stringify(blocks);
       setStatus('预览已生成');
     } catch (error) {
       setStatus(error instanceof Error ? error.message : '预览生成失败');
@@ -283,10 +302,12 @@ export function EditorPage({ api = defaultImageApi }: EditorPageProps) {
     setStatus('正在导出 PNG');
 
     try {
-      const exported = await api.exportPng(imageState.imageId, getChangedBlocks(imageState.blocks, originalBlocks));
+      const blocks = getChangedBlocks(imageState.blocks, originalBlocks);
+      const exported = await api.exportPng(imageState.imageId, blocks);
       if (import.meta.env.MODE !== 'test') {
-        triggerDownload(api.resolveAssetUrl(exported.url), `${imageState.imageId}.png`);
+        await triggerDownload(api.resolveAssetUrl(exported.url), `${imageState.imageId}.png`);
       }
+      lastPreviewSignatureRef.current = JSON.stringify(blocks);
       setStatus('PNG 已导出');
     } catch (error) {
       setStatus(error instanceof Error ? error.message : '导出失败');

@@ -193,6 +193,28 @@ def test_missing_image_variant_returns_not_found(client):
     assert response.status_code == 404
 
 
+def test_unknown_image_operations_return_not_found(client):
+    image_id = "img_missing"
+
+    ocr_response = client.post(f"/api/ocr/{image_id}")
+    preview_response = client.post(f"/api/preview/{image_id}", json={"blocks": []})
+    export_response = client.post(f"/api/export/{image_id}", json={"blocks": []})
+    image_response = client.get(f"/api/image/{image_id}/original")
+
+    assert ocr_response.status_code == 404
+    assert preview_response.status_code == 404
+    assert export_response.status_code == 404
+    assert image_response.status_code == 404
+
+
+def test_unsupported_image_variant_returns_not_found(client):
+    upload = upload_image(client, image_format="PNG")
+
+    response = client.get(f"/api/image/{upload['imageId']}/thumbnail")
+
+    assert response.status_code == 404
+
+
 def test_preview_png_preserves_original_dimensions(client):
     upload = upload_image(client, size=(257, 131), image_format="JPEG")
     blocks = [editable_block("Edited")]
@@ -243,6 +265,29 @@ def test_export_png_preserves_original_dimensions(client):
     assert image_response.status_code == 200
     assert image_response.headers["content-type"] == "image/png"
     assert read_response_image_size(image_response) == (333, 144)
+
+
+def test_exported_png_can_be_retrieved_and_reflects_edit(client):
+    image = Image.new("RGB", (260, 100), "white")
+    draw = ImageDraw.Draw(image)
+    draw.text((20, 20), "Original", fill="#111111")
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    response = client.post(
+        "/api/upload",
+        files={"file": ("sample.png", buffer.getvalue(), "image/png")},
+    )
+    image_id = response.json()["imageId"]
+
+    export_response = client.post(
+        f"/api/export/{image_id}",
+        json={"blocks": [editable_block("Changed")]},
+    )
+    image_response = client.get(export_response.json()["url"])
+
+    assert image_response.status_code == 200
+    assert image_response.headers["content-type"] == "image/png"
+    assert image_response.content != buffer.getvalue()
 
 
 def test_preview_and_export_do_not_modify_original_variant(client):

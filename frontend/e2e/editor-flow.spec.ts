@@ -89,3 +89,66 @@ test('live preview updates while editing, deleting, and adding text', async ({ p
 
   expect(countGreenDominantPixels(previewPath, { x: 25, y: 55, width: 120, height: 35 })).toBeGreaterThan(60);
 });
+
+test('acceptance controls handle invalid upload, undo redo, OCR rerun, and export', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/');
+
+  const invalidPath = path.join(__dirname, 'artifacts', 'invalid-upload.txt');
+  fs.writeFileSync(invalidPath, 'not an image');
+  await page.getByLabel('上传图片').setInputFiles(invalidPath);
+  await expect(page.getByRole('status')).toContainText('Only PNG and JPEG images are supported', { timeout: 15_000 });
+
+  await page.getByLabel('上传图片').setInputFiles(fixturePath);
+  await expect(page.getByRole('status')).toContainText(/识别完成：[2-9]\d* 个文字区域/, { timeout: 45_000 });
+  await page.getByRole('button', { name: /2\. Price 199/ }).click();
+  await page.getByLabel('原图内联文字编辑').fill('Price 299');
+  await expect(page.getByRole('status')).toContainText('实时预览已更新', { timeout: 30_000 });
+
+  await expect(page.getByRole('button', { name: '撤销' })).toBeEnabled();
+  await page.getByRole('button', { name: '撤销' }).click();
+  await expect(page.getByRole('button', { name: /2\. Price 199/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: '重做' })).toBeEnabled();
+  await page.getByRole('button', { name: '重做' }).click();
+  await expect(page.getByRole('button', { name: /2\. Price 299/ })).toBeVisible();
+
+  await page.getByRole('button', { name: '重新识别' }).click();
+  await expect(page.getByRole('status')).toContainText(/重新识别完成：[2-9]\d* 个文字区域/, { timeout: 45_000 });
+
+  await page.getByRole('button', { name: /2\. Price 199/ }).click();
+  await page.getByLabel('原图内联文字编辑').fill('Price 299');
+  await expect(page.getByRole('status')).toContainText('实时预览已更新', { timeout: 30_000 });
+
+  const exportResponsePromise = page.waitForResponse((response) =>
+    response.url().includes('/api/export/') && response.request().method() === 'POST' && response.status() === 200
+  );
+  await page.getByRole('button', { name: '导出 PNG' }).click();
+  const exportResponse = await exportResponsePromise;
+  expect(exportResponse.ok()).toBe(true);
+  await expect(page.getByRole('status')).toContainText('PNG 已导出', { timeout: 15_000 });
+});
+
+test('mobile viewport keeps the core editing workflow usable', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+
+  await page.getByLabel('上传图片').setInputFiles(fixturePath);
+  await expect(page.getByRole('status')).toContainText(/识别完成：[2-9]\d* 个文字区域/, { timeout: 45_000 });
+
+  const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(horizontalOverflow).toBeLessThanOrEqual(8);
+
+  await expect(page.getByRole('heading', { name: '原图' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '修改' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '预览' })).toBeVisible();
+
+  await page.getByRole('button', { name: /2\. Price 199/ }).click();
+  const inlineEditor = page.getByLabel('原图内联文字编辑');
+  await expect(inlineEditor).toBeVisible();
+  await inlineEditor.fill('Price 299');
+  await expect(page.getByRole('status')).toContainText('实时预览已更新', { timeout: 30_000 });
+
+  const previewImage = page.getByRole('img', { name: '修改后的实时预览图' });
+  await expect(previewImage).toBeVisible();
+  await expect(previewImage).toHaveAttribute('src', /\/api\/image\/.+\/preview\?v=/);
+});

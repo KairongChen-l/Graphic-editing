@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorPage } from './EditorPage';
 import type { ImageApi } from '../api/imageApi';
+import type { TextBlock } from '../types/textBlock';
 
 vi.mock('../components/EditorCanvas', () => ({
   EditorCanvas: ({
@@ -110,6 +111,30 @@ function mockSuccessfulUploadWithNoOcrBlocks() {
     imageId: 'img_1',
     blocks: []
   });
+}
+
+function textBlock(overrides: Partial<TextBlock> = {}): TextBlock {
+  return {
+    id: 'text_1',
+    originalText: 'ABC123',
+    editedText: 'ABC123',
+    box: [
+      [10, 10],
+      [120, 10],
+      [120, 50],
+      [10, 50]
+    ],
+    confidence: 0.91,
+    style: {
+      fontSize: 24,
+      color: '#1f1f1f',
+      bold: false,
+      fontFamily: 'auto',
+      rotation: 0,
+      lineHeight: 1.2
+    },
+    ...overrides
+  };
 }
 
 async function uploadFixture(user: ReturnType<typeof userEvent.setup>) {
@@ -235,5 +260,76 @@ describe('EditorPage', () => {
       'img_1',
       expect.arrayContaining([expect.objectContaining({ editedText: '导出文字' })])
     );
+  });
+
+  it('surfaces upload failures in the status bar', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.uploadImage).mockRejectedValue(new Error('Only PNG and JPEG images are supported'));
+
+    render(<EditorPage api={api} />);
+
+    await user.upload(screen.getByLabelText('上传图片'), new File(['bad'], 'bad.png', { type: 'image/png' }));
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Only PNG and JPEG images are supported'));
+    expect(api.runOcr).not.toHaveBeenCalled();
+  });
+
+  it('reruns OCR and replaces the current block list', async () => {
+    const user = userEvent.setup();
+    mockSuccessfulUploadAndOcr();
+    vi.mocked(api.runOcr)
+      .mockResolvedValueOnce({ imageId: 'img_1', blocks: [textBlock()] })
+      .mockResolvedValueOnce({
+        imageId: 'img_1',
+        blocks: [textBlock({ id: 'text_2', originalText: 'XYZ789', editedText: 'XYZ789' })]
+      });
+
+    render(<EditorPage api={api} />);
+
+    await uploadFixture(user);
+    await user.click(screen.getByRole('button', { name: '重新识别' }));
+
+    await waitFor(() => expect(api.runOcr).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('重新识别完成：1 个文字区域'));
+    expect(screen.getByRole('button', { name: '1. XYZ789' })).toBeVisible();
+  });
+
+  it('supports explicit preview generation using the current edit state', async () => {
+    const user = userEvent.setup();
+    mockSuccessfulUploadAndOcr();
+
+    render(<EditorPage api={api} />);
+
+    await uploadFixture(user);
+    await user.click(screen.getByRole('button', { name: 'ABC123' }));
+    await user.clear(screen.getByLabelText('原图内联文字编辑'));
+    await user.type(screen.getByLabelText('原图内联文字编辑'), '手动预览');
+    await user.click(screen.getByRole('button', { name: '生成预览' }));
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/预览已生成|实时预览已更新/));
+    expect(api.generatePreview).toHaveBeenCalledWith(
+      'img_1',
+      expect.arrayContaining([expect.objectContaining({ editedText: '手动预览' })])
+    );
+  });
+
+  it('undoes and redoes text edits without losing history', async () => {
+    const user = userEvent.setup();
+    mockSuccessfulUploadAndOcr();
+
+    render(<EditorPage api={api} />);
+
+    await uploadFixture(user);
+    await user.click(screen.getByRole('button', { name: 'ABC123' }));
+    fireEvent.change(screen.getByLabelText('原图内联文字编辑'), { target: { value: '撤销重做' } });
+
+    await waitFor(() => expect(screen.getByText('实时预览已更新')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: '撤销' })).not.toBeDisabled());
+    await user.click(screen.getByRole('button', { name: '撤销' }));
+    expect(screen.getByRole('button', { name: 'ABC123' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '重做' })).not.toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: '重做' }));
+    expect(screen.getByRole('button', { name: '撤销重做' })).toBeVisible();
   });
 });

@@ -14,7 +14,7 @@ htmlcov/
 *.tsbuildinfo
 frontend/vite.config.js
 frontend/vite.config.d.ts
-frontend/e2e/artifacts/*.png
+frontend/e2e/artifacts/
 frontend/test-results/
 frontend/playwright-report/
 
